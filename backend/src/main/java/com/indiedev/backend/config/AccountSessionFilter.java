@@ -16,14 +16,26 @@ import java.util.List;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
+
 
 @Component
 @Profile("!test")
 public class AccountSessionFilter extends OncePerRequestFilter {
     private final UserAccountRepository accounts;
+    private final Set<String> allowedOrigins;
 
-    public AccountSessionFilter(UserAccountRepository accounts) {
+    public AccountSessionFilter(
+            UserAccountRepository accounts,
+            @Value("${CORS_ALLOWED_ORIGINS:http://localhost:3000}") String allowedOrigins) {
         this.accounts = accounts;
+        this.allowedOrigins = Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toSet());
     }
 
     @Override
@@ -37,7 +49,7 @@ public class AccountSessionFilter extends OncePerRequestFilter {
         }
         boolean read = method.equals("GET") || method.equals("HEAD");
         String origin = request.getHeader("Origin");
-        if (!read && origin != null && !origin.equals("http://localhost:3000")) {
+        if (!read && origin != null && !allowedOrigins.contains(origin)) {
             response.sendError(403, "Origin is not allowed");
             return;
         }
