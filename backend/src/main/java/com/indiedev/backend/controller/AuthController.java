@@ -18,7 +18,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/auth")
-@CrossOrigin(origins = "http://localhost:3000", allowCredentials = "true")
 public class AuthController {
     public static final String SESSION_ACCOUNT = "accountId";
     private final UserAccountRepository accounts;

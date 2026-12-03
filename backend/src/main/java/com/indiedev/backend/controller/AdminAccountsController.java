@@ -16,7 +16,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/moderation/accounts")
-@CrossOrigin(origins = "http://localhost:3000", allowCredentials = "true")
 public class AdminAccountsController {
     private final UserAccountRepository accounts;
     private final FanRepository fans;
