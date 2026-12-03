@@ -12,5 +12,3 @@ COPY --from=builder /app/target/*.jar app.jar
 EXPOSE 8080
 ENV PORT=8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
-
-JAVA_TOOL_OPTIONS=-Xmx300m -Xms128m -XX:MaxMetaspaceSize=128m
