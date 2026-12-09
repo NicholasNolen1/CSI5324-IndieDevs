@@ -2100,36 +2100,42 @@ Every Fan, Artist, and Admin operation goes through \texttt{AccessControlService
 % ============================================================
 \chapter{Implementation Overview}
 
-This section explains how the backend system is implemented at a high level. The ArtistConnect backend is built using a layered, three-tier architecture in Java, dividing responsibilities into distinct packages for data routing, business logic, and database persistence.
+This chapter provides a high-level overview of how ArtistConnect is implemented across its three application tiers. The completed system combines a Next.js and TypeScript web frontend, a layered Java and Spring Boot REST backend, and a persistent MySQL database. All three layers are packaged into Docker containers for local orchestration and deployed together on Railway.
 
 \section{Architecture}
 
-The system architecture is strictly organized into major layers, each with a single, well-defined responsibility. This separation of concerns ensures that the application is scalable, testable, and easier to maintain.
+The codebase is organized into distinct layers with clear boundaries between user interface rendering, request routing, business logic, and data persistence. This separation keeps the platform modular, easier to test, and straightforward to maintain across iterations.
 
 \begin{itemize}
-  \item \textbf{Controller Layer (\texttt{controller/}):} This layer serves as the entry point for the REST API. It handles incoming HTTP requests, extracts parameters and payloads (such as JSON data), delegates processing to the appropriate services, and returns formatted HTTP responses. It includes domain-specific controllers (e.g., \texttt{ArtistController}, \texttt{EventController}, \texttt{ReportController}) and utility classes like \texttt{CurrentUser} for session and identity management.
-  
-  \item \textbf{Service Layer (\texttt{service/}):} The service layer acts as the "brain" of the application, containing all core business logic and workflows. It enforces business rules, verifies permissions, and coordinates data flow between multiple repositories. For example, \texttt{EventService} handles the logic of drafting or publishing an event, while \texttt{AccessControlService} strictly enforces role-based permissions before any action occurs.
-  
-  \item \textbf{Repository Layer (\texttt{repository/}):} This data access layer handles all database persistence. It isolates the rest of the application from the underlying database technologies (e.g., SQL queries). By utilizing interfaces (like \texttt{EventRepository} or \texttt{UserAccountRepository}), it provides clean methods for creating, reading, updating, and deleting domain entities.
-  
-  \item \textbf{Domain Model (\texttt{model/}):} This package defines the core entities of the application that map to database tables (e.g., \texttt{UserAccount}, \texttt{Event}, \texttt{Post}, \texttt{Report}). It also contains critical enumerations (\texttt{Role}, \texttt{AccountStatus}, \texttt{ReportStatus}) that govern application state.
-  
-  \item \textbf{Data Transfer Object Layer (\texttt{dto/}):} This layer contains strictly typed objects used to pass data between the client and server (e.g., \texttt{CreateEventRequest}, \texttt{ArtistSearchCriteria}). They act as the public API contract, completely decoupled from the internal database models.
+  \item Frontend Presentation Layer (\texttt{frontend/}): Built with Next.js, React, and TypeScript using the App Router. The interface separates workflows into dedicated routes for fans, artists, administrators, registration, and login, supported by shared authentication state (\texttt{AuthContext}), route protection (\texttt{AuthGuard}), reusable workspace components, and typed API clients (\texttt{src/lib/}).
+
+  \item Backend Configuration and Security (\texttt{backend/.../config/}): Handles session authentication filtering (\texttt{AccountSessionFilter}), credential setup, and startup data seeding (\texttt{DatabaseSeeder}) so local and deployed environments initialize consistently.
+
+  \item Controller Layer (\texttt{controller/}): Serves as the REST API entry point for the backend. Domain controllers such as \texttt{AuthController}, \texttt{ArtistController}, \texttt{PostController}, \texttt{EventController}, \texttt{ConversationController}, \texttt{FanCommunityController}, \texttt{ReportController}, \texttt{ModerationController}, and \texttt{AdminAccountsController} validate HTTP inputs, delegate work to services, and return structured responses.
+
+  \item Service Layer (\texttt{service/}): Contains the core business logic and domain rules. Services coordinate repository calls, verify ownership and account status, and enforce platform rules across artist discovery, multimedia posts, events, direct messaging, recommendations, community interactions, and moderation.
+
+  \item Repository Layer (\texttt{repository/}): Isolates database access behind Spring Data JPA interfaces. This abstraction allows the application to persist live data in MySQL while still supporting an in-memory H2 database for isolated automated backend tests.
+
+  \item Domain Model and DTO Layers (\texttt{model/} and \texttt{dto/}): Separates internal JPA database entities and status enumerations (\texttt{UserAccount}, \texttt{Artist}, \texttt{Post}, \texttt{Event}, \texttt{Report}, \texttt{Role}, \texttt{AccountStatus}) from the typed request and response objects exposed over the REST API.
+
+  \item Containerization and Deployment (\texttt{Dockerfile} and \texttt{docker-compose.yml}): Packages the frontend, backend, and MySQL database into separate Docker containers, enabling reproducible local builds and streamlined cloud deployment on Railway.
 \end{itemize}
 
 \section{Key Design Decisions}
 
-During the implementation of Iteration II, several important structural choices were made to support the specific functional and non-functional requirements of the ArtistConnect platform:
+Across Iterations II and III, several architectural choices shaped how the system meets ArtistConnect's functional and operational requirements:
 
 \begin{itemize}
-  \item \textbf{Centralized Access Control:} Rather than checking permissions ad-hoc inside every controller, we implemented a dedicated \texttt{AccessControlService}. Because ArtistConnect relies heavily on strict Role-Based Access Control (Admins, Artists, Fans) and account states (Suspended, Banned, Active), funneling all authorization checks through a single service prevents security oversights and reduces code duplication.
+  \item Centralized Authentication and Role Enforcement: Rather than duplicating permission checks across endpoints and pages, the backend funnels session validation and role checks through \texttt{AccountSessionFilter} and \texttt{AccessControlService}, while the frontend mirrors access boundaries with \texttt{AuthContext} and \texttt{AuthGuard}. This keeps Fan, Artist, and Administrator permissions synchronized and ensures suspended or banned accounts cannot access restricted features.
 
-  \item \textbf{Separation of Models and DTOs:} We intentionally decoupled our database entities (\texttt{model/}) from our API payloads (\texttt{dto/}). Using classes like \texttt{CreateEventRequest} instead of accepting a raw \texttt{Event} object prevents over-posting attacks, hides sensitive internal attributes (like database IDs or password hashes) from the frontend, and allows us to validate incoming data safely before mapping it to a persistent entity.
+  \item Separation of Domain Models and DTOs: Keeping persistent entities in \texttt{model/} separate from API payloads in \texttt{dto/} prevents over-posting, hides internal fields such as password hashes from client responses, and allows clean input validation before data reaches the database.
 
-  \item \textbf{Domain-Driven Service Segregation:} Instead of a monolithic \texttt{UserService} handling everything, the logic is highly segregated into bounded contexts (e.g., \texttt{FanCommunityService}, \texttt{ModerationService}, \texttt{ConversationService}, \texttt{PostService}). This adheres to the Single Responsibility Principle (SRP) and ensures that, for instance, the complex logic for messaging and notifications does not bloat the core artist discovery logic.
+  \item Domain-Driven Service Segregation: Instead of placing all application rules inside a single monolithic service, responsibilities are divided into focused services covering discovery, posts, events, messaging, fan community actions, recommendations, and moderation. This keeps each workflow self-contained and simplifies automated unit and integration testing.
 
-  \item \textbf{Dedicated Moderation Subsystem:} Content safety was identified as a key risk in Iteration I. In response, we designed a dedicated moderation ecosystem (\texttt{Report}, \texttt{ReportEvidence}, \texttt{ReportController}, \texttt{ModerationService}). By isolating moderation into its own pipeline, we can more easily integrate future AI-based moderation tools and provide Administrators with clean, auditable queues of user conduct reports.
+  \item Dedicated Moderation and Verification Pipeline: Content safety and creator authenticity are isolated into dedicated controllers, services, and entities handling conduct reports, evidence, moderation decisions, account suspensions, ban appeals, and artist verification applications. This provides administrators with a clear, auditable, human-led workflow.
+
+  \item Database Migration and Containerized Hosting: Migrating runtime storage from H2 to MySQL provided reliable relational persistence across restarts while retaining H2 in the test suite for fast feedback. Packaging the three tiers in Docker containers and deploying on Railway removed environment drift between local development and the live hosted application.
 \end{itemize}
 % ============================================================
 \chapter{Operation Contracts}
@@ -2802,186 +2808,118 @@ The integration tests cover each member's use cases:
 
 % ============================================================
 \chapter{Setup / Installation Guide}
-This guide explains how to reproduce ArtistConnect on a local computer, start both application tiers, and run the automated checks. The commands use Windows PowerShell unless a macOS/Linux alternative is given. The backend uses Spring Boot and an embedded H2 database; the frontend uses Next.js.
 
-\section{Required Tools}
-Install the following tools before starting:
+This guide explains how to run ArtistConnect locally, execute the automated verification checks, and reproduce the deployed stack. The application uses a three-tier architecture consisting of a Next.js frontend, a Java and Spring Boot REST backend, and a persistent MySQL database. All three layers are containerized with Docker and deployed on Railway.
+
+\section{Prerequisites}
+
+Install the tools required for your preferred workflow before starting:
+
 \begin{center}
 \renewcommand{\arraystretch}{1.2}
-\begin{tabular}{|>{\raggedright\arraybackslash}p{0.24\textwidth}|>{\raggedright\arraybackslash}p{0.68\textwidth}|}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.64\textwidth}|}
 \hline
 \textbf{Tool} & \textbf{Requirement} \\ \hline
-Git & Required to clone the repository and select the project branch. \\ \hline
-Java Development Kit & JDK 21, including the Java compiler (\texttt{javac}). A Java runtime alone is insufficient. \\ \hline
-Node.js and npm & An LTS version of Node.js meeting the frontend's minimum of 20.9.0, with npm installed. \\ \hline
-Web browser & Required to open the application. Automated browser tests additionally require Playwright and Chromium. \\ \hline
+Git & Required to clone the repository. \\ \hline
+Docker and Docker Compose & Recommended to build and run the frontend, backend, and MySQL containers together. \\ \hline
+Java Development Kit (JDK 21) & Required only if running the backend or JUnit test suite outside Docker. \\ \hline
+Node.js (20.9.0+) and npm & Required only if running the frontend, static checks, or browser scripts outside Docker. \\ \hline
 \end{tabular}
 \end{center}
 
-Maven does not require a separate installation: the repository includes a Maven wrapper. A separate database server is also unnecessary because the backend creates H2 and loads its sample records automatically. Internet access is required for initial dependency downloads. The current backend uses Spring Boot \texttt{4.1.2-SNAPSHOT}, with its snapshot repository configured in the Maven build.
+Maven does not need to be installed separately because the backend includes the Maven wrapper (\texttt{mvnw} and \texttt{mvnw.cmd}). An active internet connection is required on the first run to pull container images and project dependencies.
 
-Installation sources are \href{https://git-scm.com/install/}{Git}, \href{https://adoptium.net/temurin/releases/?version=21}{Eclipse Temurin JDK 21}, and \href{https://nodejs.org/en/download}{Node.js}.
+\section{Clone the Repository}
 
-\section{Environment Configuration}
-Set \texttt{JAVA\_HOME} to the JDK installation directory, not its \texttt{bin} subdirectory. Add the JDK's \texttt{bin} directory to \texttt{PATH}.
-
-On Windows, use the installer's environment-variable options when available. Otherwise, open \textbf{Edit the system environment variables}, select \textbf{Environment Variables}, create or update \texttt{JAVA\_HOME}, and add \texttt{\%JAVA\_HOME\%\textbackslash bin} to \texttt{Path}. On macOS/Linux, configure the equivalent variables through the JDK installation or shell environment. Open a new terminal after making changes.
-
-Verify the tools before continuing:
-\begin{samepage}
-\begin{verbatim}
-git --version
-java -version
-javac -version
-node --version
-npm --version
-\end{verbatim}
-\end{samepage}
-Both Java commands should report version 21. Node.js must be at least 20.9.0. If a command is not recognized, correct its installation or environment configuration before proceeding.
-
-No environment file is needed for the default local setup. The frontend expects the backend at \texttt{http://localhost:8080}. If a different address is necessary, create \texttt{frontend/.env.local}, set \texttt{NEXT\_PUBLIC\_API\_URL} to that address, and restart the frontend. A production frontend build must be rebuilt after changing this value. The backend currently permits the frontend origin \texttt{http://localhost:3000}; changing that origin also requires updating its CORS configuration.
-
-\section{Download the Project}
-Open a terminal in the directory where the project should be stored:
+Open a terminal in the directory where you want to store the project and clone the repository:
 \begin{samepage}
 \begin{verbatim}
 git clone https://github.com/AGarciaJr/CSI5324-IndieDevs.git
 cd CSI5324-IndieDevs
-git switch william
-git branch --show-current
 \end{verbatim}
 \end{samepage}
-The final command should print \texttt{william}. If the repository is already available locally, use that checkout and confirm the intended branch instead of cloning again.
 
-The \texttt{backend} directory contains the Spring Boot application, Maven wrapper, and JUnit tests. The \texttt{frontend} directory contains the Next.js application and browser-test scripts. Run Maven commands inside \texttt{backend} and npm commands inside \texttt{frontend}.
+The \texttt{backend} directory contains the Spring Boot application, \texttt{Dockerfile}, Maven wrapper, and JUnit test suite. The \texttt{frontend} directory contains the Next.js application, \texttt{Dockerfile}, and browser test scripts. The repository root contains \texttt{docker-compose.yml} for starting all services together.
 
-\section{Start the Backend}
-Open \textbf{Terminal 1} in the repository root. On Windows PowerShell, run:
+\section{Quick Start with Docker Compose (Recommended)}
+
+Running the project with Docker Compose starts the MySQL database, the Spring Boot API, and the Next.js frontend in isolated containers with preconfigured networking and startup seeding.
+
+From the repository root, run:
 \begin{samepage}
 \begin{verbatim}
-cd backend
-.\mvnw.cmd spring-boot:run
+docker compose up --build
 \end{verbatim}
 \end{samepage}
-On macOS/Linux, use:
+
+Wait for all three containers to initialize. Once ready, verify the running services:
+\begin{itemize}
+  \item Open the web application at \url{http://localhost:3000}.
+  \item Confirm the backend API is responding at \url{http://localhost:8080/api/artists}.
+\end{itemize}
+
+Press Ctrl+C to stop the containers, or run \texttt{docker compose down} from another terminal. To wipe the local MySQL volume and reseed fresh sample data on the next startup, run:
 \begin{samepage}
 \begin{verbatim}
-cd backend
-./mvnw spring-boot:run
+docker compose down -v
 \end{verbatim}
 \end{samepage}
-The first run may take several minutes while Maven downloads its dependencies. Wait until the log reports that Tomcat started on port 8080 and that \texttt{BackendApplication} started. Leave this terminal running.
 
-Verify startup by opening \url{http://localhost:8080/api/artists}. A JSON list of sample artists should appear. The backend root URL is not the application's frontend page.
+\section{Manual Local Development Setup (Optional)}
 
-The default database requires no manual schema creation. For optional inspection, open \url{http://localhost:8080/h2-console}, use JDBC URL \texttt{jdbc:h2:mem:testdb}, driver \texttt{org.h2.Driver}, user name \texttt{sa}, and a blank password.
+If you prefer to run the application services directly on your host machine for active development, verify that JDK 21 and Node.js 20.9.0 or newer are available on your \texttt{PATH}, and ensure a MySQL instance is running with the connection settings defined in \texttt{backend/src/main/resources/application.properties}.
 
-\section{Install and Start the Frontend}
-Open \textbf{Terminal 2} in the repository root:
-\begin{samepage}
-\begin{verbatim}
-cd frontend
-npm ci
-npm run dev
-\end{verbatim}
-\end{samepage}
-The \texttt{npm ci} command installs the versions recorded in the frontend lockfile. Wait for Next.js to report that it is ready, then open \url{http://localhost:3000}. Keep both terminals running: the frontend uses port 3000 and communicates with the backend on port 8080. The initial fan view should show the artist-discovery search controls, with the demo-account switcher beneath the logo.
+\begin{enumerate}
+  \item Start the backend from the \texttt{backend} directory using \texttt{./mvnw spring-boot:run} on macOS/Linux or \texttt{.\textbackslash mvnw.cmd spring-boot:run} on Windows PowerShell. Wait until Tomcat reports that the server is listening on port 8080.
+  \item In a second terminal, navigate to \texttt{frontend}, install dependencies with \texttt{npm ci}, and start the development server with \texttt{npm run dev}.
+  \item Open \url{http://localhost:3000}. By default, the frontend connects to the backend at \url{http://localhost:8080}. If your backend runs on a different host or port, set \texttt{NEXT\_PUBLIC\_API\_URL} in \texttt{frontend/.env.local} and restart the frontend.
+\end{enumerate}
 
-Use \texttt{localhost:3000} for this setup so that the browser origin matches the backend's CORS configuration. Press \textbf{Ctrl+C} in a server's terminal to stop it.
+\section{Cloud Deployment on Railway}
 
-To run the frontend as a production build instead, stop its development server and execute these commands from \texttt{frontend}, while keeping the backend running:
-\begin{samepage}
-\begin{verbatim}
-npm run build
-npm run start
-\end{verbatim}
-\end{samepage}
-A successful build is required before \texttt{npm run start}. The browser address remains \url{http://localhost:3000}.
+The production version of ArtistConnect is deployed on Railway using the same containerized architecture. Each tier runs as its own Railway service: the MySQL database service, the Spring Boot backend built from \texttt{backend/Dockerfile}, and the Next.js frontend built from \texttt{frontend/Dockerfile}. Environment variables in Railway supply the database credentials, backend API URL (\texttt{NEXT\_PUBLIC\_API\_URL}), and allowed frontend origin for CORS so no source code changes are needed between local Docker runs and cloud deployment.
 
-\section{Run the Automated Checks}
+\section{Running Automated Checks}
+
 \subsection{Backend JUnit Tests}
-The backend tests start their own Spring Boot test context and H2 database; the application servers do not need to be running. From the repository root, use Windows PowerShell:
+The backend test suite uses an isolated Spring Boot test context with an in-memory H2 configuration (\texttt{backend/src/test/resources/}), so MySQL and the application servers do not need to be running. From the \texttt{backend} directory, run:
 \begin{samepage}
 \begin{verbatim}
-cd backend
-.\mvnw.cmd test
+./mvnw test
 \end{verbatim}
 \end{samepage}
-On macOS/Linux, replace the second command with \texttt{./mvnw test}. A successful run ends with \textbf{BUILD SUCCESS} and zero test failures or errors. Detailed reports are written to \path{backend/target/surefire-reports/}.
+On Windows PowerShell, use \texttt{.\textbackslash mvnw.cmd test}. A passing run ends with BUILD SUCCESS and writes test reports to \path{backend/target/surefire-reports/}.
 
-To run only the fan-community tests, execute the following from \texttt{backend}:
+\subsection{Frontend Static Checks}
+From the \texttt{frontend} directory, run the linter, TypeScript compiler check, and production build:
 \begin{samepage}
 \begin{verbatim}
-.\mvnw.cmd "-Dtest=FanCommunityTest" test
-\end{verbatim}
-\end{samepage}
-On macOS/Linux, use \texttt{./mvnw} instead of \texttt{.\textbackslash mvnw.cmd}.
-
-\subsection{Frontend Checks}
-From the repository root, open another terminal and run:
-\begin{samepage}
-\begin{verbatim}
-cd frontend
+npm ci
 npm run lint
 npx tsc --noEmit
 npm run build
 \end{verbatim}
 \end{samepage}
-These commands check lint rules, TypeScript types, and the production build. There is currently no separate \texttt{npm test} script. Two existing hook-dependency lint warnings and the Next.js multiple-lockfile warning should be distinguished from errors.
 
-\subsection{Browser Integration Tests}
-Keep the backend and frontend running at their default addresses. In a third terminal, from the repository root, install the optional test tools:
+\subsection{Optional Browser Integration Tests}
+With both the backend and frontend running locally, you can run the Playwright regression and smoke scripts located in \texttt{frontend/tests/}. Install Playwright temporarily without modifying the lockfile, then execute the scripts from \texttt{frontend}:
 \begin{samepage}
 \begin{verbatim}
-cd frontend
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
-\end{verbatim}
-\end{samepage}
-This local installation does not change the package manifest or lockfile. A subsequent \texttt{npm ci} removes the extra Playwright package, so reinstall it when necessary. If Linux reports missing browser libraries, use \texttt{npx playwright install --with-deps chromium}; installation of system libraries may require administrator privileges.
-
-Restart the backend and wait for startup to complete before each script so that the expected sample records are available. From \texttt{frontend}, run:
-\begin{samepage}
-\begin{verbatim}
 node tests/presentation-regression.cjs
-\end{verbatim}
-\end{samepage}
-This checks original demo accounts, search, navigation, existing team screens, and the added fan/admin tabs on desktop and mobile. It does not modify backend records.
-
-After another backend restart, run:
-\begin{samepage}
-\begin{verbatim}
 node tests/fan-community-smoke.cjs
 \end{verbatim}
 \end{samepage}
-This checks live follow persistence, account isolation, profile validation/privacy, reporting, duplicate protection, administrator resolution, and mobile layout. It changes local demo profile, follow, and report data. Restart the backend again when the original samples are needed for a presentation.
+Each script prints a PASS summary on success and saves failure screenshots to \texttt{frontend/test-results/}. Because \texttt{fan-community-smoke.cjs} modifies sample records, reset the database volume (\texttt{docker compose down -v}) if you need clean seed data afterward.
 
-Both scripts print a \textbf{PASS} message on success and return a nonzero exit code on failure. Screenshots are saved in \texttt{frontend/test-results/}.
-
-\section{Troubleshooting and Resetting Sample Data}
-\begin{description}[style=nextline,leftmargin=0pt]
-\item[Java or Maven cannot find the JDK.]
-Verify \texttt{JAVA\_HOME}, \texttt{PATH}, \texttt{java -version}, and \texttt{javac -version}. An unsupported-release error usually means that an older JDK is active.
-\item[PowerShell blocks npm or npx scripts.]
-Use \texttt{npm.cmd} or \texttt{npx.cmd}, for example \texttt{npm.cmd ci} and \texttt{npm.cmd run dev}.
-\item[The Maven wrapper reports permission denied on macOS/Linux.]
-From \texttt{backend}, run \texttt{chmod +x mvnw} and retry the wrapper command.
-\item[Dependencies cannot be downloaded.]
-Check the internet connection and proxy settings. Maven needs Maven Central and the configured Spring snapshot repository; npm and Playwright also need access to their download services.
-\item[Port 8080 or 3000 is already occupied.]
-Stop the previous server with Ctrl+C in its terminal, or close the application using that port. Retain the default ports for this guide and the browser tests.
-\item[The interface opens but live features fail.]
-Confirm that the backend remains running and that its artist-list endpoint returns JSON. Open the frontend through \texttt{http://localhost:3000}, not a different host name or port.
-\item[Playwright cannot find its module or browser.]
-Repeat the optional Playwright installation. Then, from \texttt{frontend}, run:
-\begin{samepage}
-\begin{verbatim}
-npx playwright install chromium
-\end{verbatim}
-\end{samepage}
-\item[Demo data reset or browser tests fail.]
-The default H2 database is in memory with schema recreation enabled. Restarting the backend, including a DevTools restart, restores its seeded records. Browser reloads alone do not reset it. Restart the backend before a presentation or seed-dependent test. Some existing demo features store data in browser local storage; restarting the backend does not clear that separate browser data.
-\end{description}
+\section{Common Issues}
+\begin{itemize}
+  \item Port conflicts on 3000, 8080, or 3306: Stop any existing local frontend, backend, or MySQL process occupying those ports before running \texttt{docker compose up}.
+  \item Stale or modified database state: Because MySQL persists data in a Docker volume, restarting containers alone keeps previous changes. Run \texttt{docker compose down -v} followed by \texttt{docker compose up --build} to reset and reseed the database.
+  \item Maven wrapper permission error on macOS or Linux: Run \texttt{chmod +x mvnw} inside the \texttt{backend} directory before executing wrapper commands.
+  \item Wrong Java or Node version during manual runs: Confirm \texttt{java -version}, \texttt{javac -version}, and \texttt{node --version} report JDK 21 and Node.js 20.9.0 or newer, and ensure \texttt{JAVA\_HOME} points to the JDK root directory.
+\end{itemize}
 
 % ============================================================
 \chapter{UI Mockups}
